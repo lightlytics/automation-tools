@@ -442,6 +442,13 @@ def deploy_init_stack(account_information, graph_client, sub_account, sub_accoun
     `if not deploy_init_stack(...)`) must unpack it explicitly; a truthiness
     check on the tuple itself would silently stop detecting failures."""
     sub_account_template_url = account_information["template_url"]
+    # Hidden from a login or API token that can't read ingest tokens.
+    if not sub_account_template_url:
+        reason = "Stream Security returned no template URL: run this with a workspace admin or a full-access API token"
+        print(color(f"Account: {sub_account[0]} | {reason}", "red"))
+        return False, _stack_record(sub_account, sub_account_session.region_name, "init",
+                                    f"LightlyticsStack-{random_int}", None, final_status="SUBMIT_FAILED",
+                                    status_reason=reason)
     print(color(f"Account: {sub_account[0]} | Finished fetching information", "green"))
 
     # Initializing "cloudformation" boto client. config=LAMBDA_CLIENT_CONFIG
