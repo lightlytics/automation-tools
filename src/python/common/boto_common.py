@@ -191,6 +191,16 @@ def _stack_record(sub_account, region, stack_type, stack_name, stack_id,
     return record
 
 
+def _hidden_field_record(account_information, field, sub_account, region, stack_type, stack_name):
+    """A SUBMIT_FAILED record when the API hid field from this login or API token, else None."""
+    if account_information.get(field):
+        return None
+    reason = f"Stream Security returned no {field}: run this with a workspace admin or a full-access API token"
+    print(color(f"Account: {sub_account[0]} | {reason}", "red"))
+    return _stack_record(sub_account, region, stack_type, stack_name, None,
+                         final_status="SUBMIT_FAILED", status_reason=reason)
+
+
 def _try_create_stack(sub_account, region, stack_type, stack_name, cf_client, stack_creation_payload, dry_run=False):
     """Submit a CloudFormation stack. Returns (stack_id, None) on success, or
     (None, record) when nothing was actually submitted - either a
@@ -286,6 +296,10 @@ def deploy_collection_stack(
     print(color(f"Account: {sub_account[0]} | Adding collection CFT stack for {region}", "blue"))
     region_client = sub_account_session.client('cloudformation', region_name=region)
     stack_name = f"LightlyticsStack-collection-{region}-{random_int}"
+    hidden = _hidden_field_record(
+        account_information, "collection_template_url", sub_account, region, "collection", stack_name)
+    if hidden:
+        return hidden
     stack_creation_payload = create_stack_payload(
         stack_name, account_information["collection_template_url"], custom_tags=custom_tags)
 
@@ -308,6 +322,10 @@ def deploy_response_stack(
         environment_url, account_information, sub_account_session, sub_account, region, random_int, custom_tags, response_exclude_runbooks, wait=True,
         dry_run=False):
     print(color(f"Account: {sub_account[0]} | Adding response CFT stack for {region}", "blue"))
+    hidden = _hidden_field_record(account_information, "lightlytics_collection_token", sub_account, region, "response",
+                                  f"LightlyticsStack-response-{region}-{random_int}")
+    if hidden:
+        return hidden
     region_client = sub_account_session.client('cloudformation', region_name=region)
     
     params = [
@@ -364,6 +382,11 @@ def deploy_eks_audit_logs_stacks(
     if not eks_audit_logs_regions:
         print(color(f"Account: {sub_account[0]} | No active EKS regions found, skipping EKS audit logs for {sub_account[0]}", "blue"))
         return records
+
+    if not sub_account_information.get("lightlytics_collection_token"):
+        return [_hidden_field_record(sub_account_information, "lightlytics_collection_token", sub_account, region,
+                                     "eks_audit", f"StreamSecurity-eks-audit-logs-{region}-{random_int}")
+                for region in eks_audit_logs_regions]
 
     params = [
         {
@@ -442,13 +465,10 @@ def deploy_init_stack(account_information, graph_client, sub_account, sub_accoun
     `if not deploy_init_stack(...)`) must unpack it explicitly; a truthiness
     check on the tuple itself would silently stop detecting failures."""
     sub_account_template_url = account_information["template_url"]
-    # Hidden from a login or API token that can't read ingest tokens.
-    if not sub_account_template_url:
-        reason = "Stream Security returned no template URL: run this with a workspace admin or a full-access API token"
-        print(color(f"Account: {sub_account[0]} | {reason}", "red"))
-        return False, _stack_record(sub_account, sub_account_session.region_name, "init",
-                                    f"LightlyticsStack-{random_int}", None, final_status="SUBMIT_FAILED",
-                                    status_reason=reason)
+    hidden = _hidden_field_record(account_information, "template_url", sub_account, sub_account_session.region_name,
+                                  "init", f"LightlyticsStack-{random_int}")
+    if hidden:
+        return False, hidden
     print(color(f"Account: {sub_account[0]} | Finished fetching information", "green"))
 
     # Initializing "cloudformation" boto client. config=LAMBDA_CLIENT_CONFIG
