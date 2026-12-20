@@ -47,13 +47,26 @@ class TestStacksWithHiddenFields(unittest.TestCase):
         self._assert_failed_before_aws(session, record, "lightlytics_collection_token")
 
     def test_eks_audit_logs_stacks(self):
+        missing = type("ResourceNotFoundException", (Exception,), {})
+        clients = {}
+
+        def client(service, region_name):
+            c = clients.setdefault((service, region_name), MagicMock())
+            c.exceptions.ResourceNotFoundException = missing
+            if service == "lambda" and region_name == "eu-west-1":
+                c.get_function.side_effect = missing()
+            return c
+
         session = _session()
+        session.client.side_effect = client
         records = boto_common.deploy_eks_audit_logs_stacks(
             "https://example.streamsec.io", HIDDEN, session, SUB_ACCOUNT, ["us-east-1", "eu-west-1"], "abc123", None)
-        self.assertEqual([r["region"] for r in records], ["us-east-1", "eu-west-1"])
-        session.client.assert_not_called()
-        for record in records:
-            self._assert_failed_before_aws(session, record, "lightlytics_collection_token")
+
+        # us-east-1 already has the collector and is skipped; eu-west-1 needs a stack and fails with the reason.
+        self.assertEqual([r["region"] for r in records], ["eu-west-1"])
+        clients[("cloudformation", "eu-west-1")].create_stack.assert_not_called()
+        self.assertEqual(records[0]["final_status"], "SUBMIT_FAILED")
+        self.assertIn("returned no lightlytics_collection_token", records[0]["status_reason"])
 
 
 if __name__ == "__main__":

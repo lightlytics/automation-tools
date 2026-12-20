@@ -383,11 +383,6 @@ def deploy_eks_audit_logs_stacks(
         print(color(f"Account: {sub_account[0]} | No active EKS regions found, skipping EKS audit logs for {sub_account[0]}", "blue"))
         return records
 
-    if not sub_account_information.get("lightlytics_collection_token"):
-        return [_hidden_field_record(sub_account_information, "lightlytics_collection_token", sub_account, region,
-                                     "eks_audit", f"StreamSecurity-eks-audit-logs-{region}-{random_int}")
-                for region in eks_audit_logs_regions]
-
     params = [
         {
             "ParameterKey": "APIUrl",
@@ -435,6 +430,12 @@ def deploy_eks_audit_logs_stacks(
             records.append(_stack_record(
                 sub_account, region, "eks_audit", stack_name, None,
                 final_status="SUBMIT_FAILED", status_reason=str(e)[:200]))
+            continue
+
+        hidden = _hidden_field_record(sub_account_information, "lightlytics_collection_token", sub_account, region,
+                                      "eks_audit", stack_name)
+        if hidden:
+            records.append(hidden)
             continue
 
         print(color(f"Account: {sub_account[0]} | Adding EKS audit logs CFT stack for {region}", "blue"))
