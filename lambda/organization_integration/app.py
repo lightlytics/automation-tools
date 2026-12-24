@@ -278,11 +278,13 @@ def integrate_sub_account(
         # returns (ok, record) instead of a bare bool (see boto_common.py) -
         # a 2-tuple is always truthy, so `if not deploy_init_stack(...)`
         # would never detect a real failure here without unpacking it.
-        init_ok, _ = deploy_init_stack(
+        init_ok, init_record = deploy_init_stack(
                 account_information, graph_client, sub_account, sub_account_session, random_int, not parallel,
                 custom_tags=custom_tags)
         if not init_ok:
             err_msg = f"Account: {sub_account[0]} | Something went wrong with init stack deployment"
+            if init_record and init_record.get("status_reason"):
+                err_msg += f": {init_record['status_reason']}"
             print(color(err_msg, "red"))
             raise Exception(err_msg)
 
